@@ -1,0 +1,18 @@
+{
+    "train_data_path": "../dataset_generation/data/train_data.pkl",
+    "test_data_path": "../../data/datasets/test_dataset_hr.pkl",
+    "pretrained_ckpt_path": "../../data/models_hr/NNModels/two_encoders_best.pt",
+    "retrain_save_path": "./checkpoints/retrain_from_scratch/scratch_model_weights.ckpt",
+    "finetune_save_path": "./checkpoints/finetune_frozen_conv/final_model_weights.pth",
+    "lr": 1e-4,
+    "max_epochs": 100,
+    "batch_size": 100,
+    "val_split": 0.2,
+    "test_like_val": false,
+    "n_elements": 9,
+    "elements_list": ["Pd", "Ni", "Cu", "Ir", "Ag", "Ru", "Cl", "Br", "Hg"],
+    "_comment_accelerator": "Accelerator options: 'auto', 'cpu', 'gpu', 'cuda', 'mps'",
+    "accelerator": "cpu",
+    "_comment_devices": "Devices: 'auto', 1, 0, etc.",
+    "devices": "auto"
+}

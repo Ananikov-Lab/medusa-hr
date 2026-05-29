@@ -1,0 +1,19 @@
+{
+    "train_data_path": "../dataset_generation/data/train_data_basic.pkl",
+    "test_data_path": "../../data/datasets/test_dataset_hr.pkl",
+    "retrain_save_path": "./checkpoints/retrain_from_scratch/scratch_model_weights_no_labelled_br_2e-5.ckpt",
+    "retrain_name": "train_without_br_2e-5",
+    "tb_logs_path": "./logs",
+    "element_limit": ["Br", 0],
+    "lr": 0.00002,
+    "max_epochs": 100,
+    "batch_size": 100,
+    "val_split": 0.2,
+    "test_like_val": true,
+    "n_elements": 7,
+    "elements_list": ["Pd", "Ni", "Cu", "Ir", "Ag", "Ru", "Cl"],
+    "_comment_accelerator": "Accelerator options: 'auto', 'cpu', 'gpu', 'cuda', 'mps'",
+    "accelerator": "cpu",
+    "_comment_devices": "Devices: 'auto', 1, 0, etc.",
+    "devices": "auto"
+}

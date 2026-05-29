@@ -1,0 +1,9 @@
+deisotoping:
+  peak_peaking:
+    min_distance: 0.01
+    algorithm: std
+    threshold: 1e5
+
+  delta: 0.007
+
+classification:

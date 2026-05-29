@@ -1,0 +1,12 @@
+{
+    "target_elements": ["Pd", "Ni", "Cu", "Ir", "Ag", "Ru", "Cl", "Br"],
+    "non_targets_max_size": 25000,
+    "targets_max_size": 8000,
+    "min_fwhm": 0.0003437,
+    "max_mass": 1210,
+    "save_dir": "data",
+    "dataset_name": "train_data_basic",
+    "formula_path": "../../data/pubchem_formulas/0.1_subsample.merged.subsampled_honestly.txt",
+    "save_interval": 5000,
+    "progress_interval": 1000
+}

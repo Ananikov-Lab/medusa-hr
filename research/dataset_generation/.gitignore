@@ -1,0 +1,3 @@
+logs/
+data/*.xml
+data/train_data_*.pkl
