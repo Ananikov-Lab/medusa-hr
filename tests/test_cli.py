@@ -108,6 +108,8 @@ def test_nn_model_normalization_sorting_and_validation():
         calculate_features(np.array([400.0, 401.0]), np.array([1.0]))
     with pytest.raises(ValueError, match="positive"):
         calculate_features(np.array([400.0, 401.0]), np.array([0.0, 0.0]))
+    with pytest.raises(ValueError, match="non-negative"):
+        calculate_features(np.array([400.0, 401.0]), np.array([1.0, -0.5]))
 
 
 @pytest.mark.parametrize("model_name", list(MODEL_REGISTRY.keys()))
@@ -361,3 +363,168 @@ def test_cli_subprocess_help_from_tmp(tmp_path):
         )
         assert res_bin.returncode == 0
         assert "analyze" in res_bin.stdout
+
+
+def test_finetune_hyperparameters_checkpoint_and_mismatch(tmp_path):
+    import torch
+    from mass_automation.formula.hr.final_architectures import LTTwoEncoders
+
+    custom_elems = ["Pd", "Ni", "Cu", "Ir", "Ag", "Ru", "Cl"]
+    model7 = LTTwoEncoders(elements_list=custom_elems)
+    ckpt_path = tmp_path / "finetuned_7elem.pt"
+    torch.save(
+        {
+            "state_dict": model7.state_dict(),
+            "hyperparameters": {
+                "elements_list": custom_elems,
+                "n_elements": len(custom_elems),
+            },
+        },
+        ckpt_path,
+    )
+
+    clf7 = ElementClassifier(Model=LTTwoEncoders, weights=str(ckpt_path))
+    assert clf7.elements == custom_elems
+    probas = clf7.predict_proba((BR_MASSES, BR_INTS))
+    assert list(probas.keys()) == custom_elems
+
+    with pytest.raises(ValueError, match="predict 7 element"):
+        ElementClassifier(
+            Model=LTTwoEncoders, weights=str(ckpt_path), elements=DEFAULT_ELEMENTS
+        )
+
+
+def test_cli_deisotope_singletons_charged_and_zero_peaks(tmp_path, capsys):
+    spec_csv = _make_profile_spectrum_csv(
+        tmp_path / "pd_plus_lone.csv",
+        formulas=[("C20H24N2PdCl", 1)],
+        mz_min=415.0,
+        mz_max=450.0,
+        step=0.002,
+        sigma=0.004,
+    )
+    # Add an isolated singleton peak at m/z 418.0
+    rows = spec_csv.read_text(encoding="utf-8").splitlines()
+    updated = [rows[0]]
+    for line in rows[1:]:
+        m_str, i_str = line.split(",")
+        m_val, i_val = float(m_str), float(i_str)
+        if abs(m_val - 418.0) <= 0.024:
+            i_val += 5e4 * np.exp(-0.5 * ((m_val - 418.0) / 0.004) ** 2)
+        updated.append(f"{m_val:.5f},{i_val:.3f}")
+    spec_csv.write_text("\n".join(updated) + "\n", encoding="utf-8")
+
+    # 1. deisotope --peaks-output with singleton -> predict-iso --input must skip singleton cleanly
+    peaks_csv = tmp_path / "peaks_with_singleton.csv"
+    rc = cli_main(
+        [
+            "deisotope",
+            str(spec_csv),
+            "--algorithm",
+            "manual",
+            "--intensity-threshold",
+            "500",
+            "--peaks-output",
+            str(peaks_csv),
+        ]
+    )
+    assert rc == 0
+    piped_json = tmp_path / "piped.json"
+    rc = cli_main(["predict-iso", "--input", str(peaks_csv), "--output", str(piped_json)])
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert "skipped" in captured.err.lower()
+    piped_rows = json.loads(piped_json.read_text(encoding="utf-8"))
+    assert any(r["prob_Pd"] > 0.5 for r in piped_rows)
+
+    # 2. deisotope --charged --plot --annotate must not raise IndexError/ValueError
+    charged_png = tmp_path / "charged.png"
+    rc = cli_main(
+        [
+            "deisotope",
+            str(spec_csv),
+            "--algorithm",
+            "manual",
+            "--intensity-threshold",
+            "500",
+            "--charged",
+            "--plot",
+            str(charged_png),
+            "--annotate",
+        ]
+    )
+    assert rc == 0
+    assert charged_png.is_file() and charged_png.stat().st_size > 0
+
+    # 3. Zero-peak deisotoping + empty filtered CSV header preservation
+    empty_csv = tmp_path / "empty_analyze.csv"
+    rc = cli_main(
+        [
+            "analyze",
+            str(spec_csv),
+            "--algorithm",
+            "manual",
+            "--intensity-threshold",
+            "1e12",
+            "--output",
+            str(empty_csv),
+        ]
+    )
+    assert rc == 0
+    header_line = empty_csv.read_text(encoding="utf-8").splitlines()[0]
+    assert "cluster_id" in header_line and "prob_Pd" in header_line
+
+
+def test_cli_check_out_of_range_and_validation_errors(tmp_path, capsys):
+    spec_csv = tmp_path / "low_mz.csv"
+    spec_csv.write_text("mz,intensity\n100.0,10\n100.5,20\n101.0,10\n", encoding="utf-8")
+
+    # Out-of-range formula plot should not crash with NaN axis limits
+    oor_png = tmp_path / "oor.png"
+    rc = cli_main(
+        ["check", str(spec_csv), "--formula", "C27H36N2H:1", "--plot", str(oor_png)]
+    )
+    assert rc == 0
+    assert oor_png.is_file() and oor_png.stat().st_size > 0
+
+    # charge=0 in formulas-file returns clean exit code 2
+    bad_formulas = tmp_path / "bad_formulas.txt"
+    bad_formulas.write_text("C27H36N2H 0\n", encoding="utf-8")
+    rc = cli_main(["check", str(spec_csv), "--formulas-file", str(bad_formulas)])
+    assert rc == 2
+    assert "non-zero" in capsys.readouterr().err.lower()
+
+    # Invalid formula returns clean exit code 2
+    rc = cli_main(["check", str(spec_csv), "--formula", "Zz99Q:1"])
+    assert rc == 2
+    assert "invalid" in capsys.readouterr().err.lower()
+
+    # Escaped '\t' delimiter works cleanly
+    tsv_spec = tmp_path / "tab_spec.txt"
+    tsv_spec.write_text("mz\tintensity\nDa\tcounts\n100.0\t10\n101.0\t20\n", encoding="utf-8")
+    spec = Spectrum.from_csv(tsv_spec, delimiter="\\t")
+    assert len(spec.masses) == 2
+
+
+def test_cli_mzxml_scan_range_validation(tmp_path, capsys):
+    pyopenms = pytest.importorskip("pyopenms")
+    exp = pyopenms.MSExperiment()
+    for scale in (100.0, 200.0, 50.0):
+        s = pyopenms.MSSpectrum()
+        s.setMSLevel(1)
+        s.set_peaks((np.array([300.0, 301.0, 302.0]), np.array([scale, scale * 0.5, scale * 0.1])))
+        exp.addSpectrum(s)
+    mzxml_path = tmp_path / "three_scans.mzXML"
+    pyopenms.MzXMLFile().store(str(mzxml_path), exp)
+
+    for bad_range in (["-1", "2"], ["2", "1"], ["1", "1"], ["0", "5"]):
+        rc = cli_main(
+            ["deisotope", str(mzxml_path), "--scan-range", *bad_range, "--algorithm", "manual", "--intensity-threshold", "10"]
+        )
+        assert rc == 2
+        assert "invalid" in capsys.readouterr().err.lower()
+
+    rc = cli_main(
+        ["deisotope", str(mzxml_path), "--scan-range", "0", "2", "--algorithm", "manual", "--intensity-threshold", "10"]
+    )
+    assert rc == 0

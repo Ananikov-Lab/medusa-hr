@@ -149,25 +149,37 @@ class Spectrum:
         masses = []
         ints = []
         detected_delim = delimiter
+        if detected_delim is not None:
+            if detected_delim == "\\t":
+                detected_delim = "\t"
+            if len(detected_delim) != 1:
+                raise ValueError(
+                    f"Delimiter must be a single character (or '\\t'), got {delimiter!r}."
+                )
 
+        numbered_lines = []
         with file_path.open("r", encoding="utf-8-sig", newline="") as handle:
-            raw_lines = [
-                line.strip()
-                for line in handle
-                if line.strip() and not line.lstrip().startswith("#")
-            ]
+            for phys_line_no, raw_line in enumerate(handle, start=1):
+                stripped = raw_line.strip()
+                if stripped and not stripped.startswith("#"):
+                    numbered_lines.append((phys_line_no, stripped))
 
-        if not raw_lines:
+        if not numbered_lines:
             raise ValueError(f"Spectrum file '{file_path}' is empty.")
 
         if detected_delim is None:
-            sample_line = raw_lines[1] if len(raw_lines) > 1 else raw_lines[0]
-            for cand in ("\t", ",", ";"):
+            sample_line = (
+                numbered_lines[-1][1]
+                if len(numbered_lines) > 1
+                else numbered_lines[0][1]
+            )
+            for cand in ("\t", ";", ","):
                 if cand in sample_line:
                     detected_delim = cand
                     break
 
-        for line_idx, line in enumerate(raw_lines):
+        seen_numeric = False
+        for phys_line_no, line in numbered_lines:
             if detected_delim is None:
                 parts = line.split()
             else:
@@ -178,12 +190,13 @@ class Spectrum:
                 mz_val = float(parts[0].strip())
                 int_val = float(parts[1].strip())
             except ValueError:
-                if line_idx == 0:
+                if not seen_numeric:
                     continue
                 raise ValueError(
                     f"Could not parse numeric (m/z, intensity) values on line "
-                    f"{line_idx + 1} of '{file_path}': {line!r}"
+                    f"{phys_line_no} of '{file_path}': {line!r}"
                 )
+            seen_numeric = True
             if np.isfinite(mz_val) and np.isfinite(int_val):
                 masses.append(mz_val)
                 ints.append(int_val)

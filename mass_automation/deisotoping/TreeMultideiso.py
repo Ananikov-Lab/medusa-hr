@@ -56,7 +56,8 @@ class MultiDeisotoper:
         min_dist = self.model["min_distance"]
         peaks = find_spec_peaks(spectrum, min_distance=min_dist, **find_peak_kwargs)
         denoised_labels = np.zeros(len(spectrum.masses)) - 1
-        denoised_labels[peaks[2]] = 0
+        if peaks[2].size > 0:
+            denoised_labels[peaks[2].astype(int)] = 0
         self.denoised_labels = denoised_labels
         return peaks
 
@@ -174,10 +175,12 @@ class MultiDeisotoper:
 
         m = peaks[0]
         n = len(m)
+        preds = np.zeros(spectrum.masses.size) - 1
+        if n == 0:
+            return preds
         # The forest is represented as an adjacency list. Each node contains a list of references to another nodes.
         adj_list = self.make_links(spectrum, **find_peak_kwargs)
 
-        preds = np.zeros(spectrum.masses.size) - 1
         charged_preds = np.zeros(spectrum.masses.size) - 1
         deisotoped = np.zeros(n) - 1
         deisotoped_charged = np.zeros(n) - 1

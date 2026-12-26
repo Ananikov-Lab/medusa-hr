@@ -86,22 +86,35 @@ def plot_compare(
 
     ax2 = plt.subplot(211)
     ax2.plot(spectrum.masses, spectrum.ints)
-    ax2.scatter(real_masses, real_ints, c="orange")
-    for i in range(len(real_masses)):
-        ax2.annotate(
-            f"{round(real_masses[i], 4):.4f}",
-            (real_masses[i], real_ints[i] + 0.04 * real_ints.max()),
-            ha="center",
-            **sfont,
-        )
+    finite_real = np.isfinite(real_masses) & np.isfinite(real_ints)
+    if np.any(finite_real):
+        ax2.scatter(real_masses[finite_real], real_ints[finite_real], c="orange")
+        real_max_for_offset = float(np.max(real_ints[finite_real]))
+        for m_val, i_val in zip(real_masses[finite_real], real_ints[finite_real]):
+            ax2.annotate(
+                f"{round(m_val, 4):.4f}",
+                (m_val, i_val + 0.04 * real_max_for_offset),
+                ha="center",
+                **sfont,
+            )
     ax2.set_xlim(x_left, x_right)
    
+    finite_real_ints = real_ints[np.isfinite(real_ints)]
+    fallback_margin = (
+        float(np.max(finite_real_ints))
+        if finite_real_ints.size > 0 and float(np.max(finite_real_ints)) > 0
+        else 1.0
+    )
     if y_max == "total_slice":
         plot_slice_condition = (spectrum.masses >= x_left) & (spectrum.masses <= x_right)
         slice_ints = spectrum.ints[plot_slice_condition]
-        y_margin = slice_ints.max() if slice_ints.size > 0 else max(real_ints)
+        slice_finite = slice_ints[np.isfinite(slice_ints)]
+        if slice_finite.size > 0 and float(np.max(slice_finite)) > 0:
+            y_margin = float(np.max(slice_finite))
+        else:
+            y_margin = fallback_margin
     elif y_max == "detected":
-        y_margin = max(real_ints)
+        y_margin = fallback_margin
     else:
         raise ValueError(f"Unknown y_max: {y_max}")
     

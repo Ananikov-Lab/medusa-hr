@@ -79,7 +79,7 @@ def plot_spectrum(
     if y_max is None:
         y_max = ints.max()
     elif y_max == -1:
-        y_max = slice_ints.max()
+        y_max = slice_ints.max() if slice_ints.size > 0 else ints.max()
 
     plt.figure(figsize=figsize)
     plt.xlabel("m/z")
@@ -97,24 +97,33 @@ def plot_spectrum(
 
     if labels is not None:
         slice_labels = labels[(masses >= x_left) & (masses <= x_right)]
-        counter = len(np.unique(labels)) - 1
-        randomized_colors = np.arange(counter)
-        np.random.shuffle(randomized_colors)
-        plt.scatter(
-            slice_masses[slice_labels != -1],
-            slice_ints[slice_labels != -1],
-            marker="o",
-            s=20,
-            c=randomized_colors[slice_labels.astype(int)][slice_labels != -1],
-            cmap="jet",
-        )
-        if colorbar_bool:
-            plt.colorbar()
-        if annotate_distributions:
-            for i in range(int(labels.max() + 1)):
-                plt.annotate(
-                    str(i), [masses[labels == i].mean(), ints[labels == i].max()]
+        unique_non_noise = np.unique(labels[labels != -1]).astype(int)
+        if unique_non_noise.size > 0:
+            randomized_colors = np.arange(unique_non_noise.size)
+            np.random.shuffle(randomized_colors)
+            non_noise_mask = slice_labels != -1
+            if np.any(non_noise_mask):
+                color_indices = np.searchsorted(
+                    unique_non_noise, slice_labels[non_noise_mask].astype(int)
                 )
+                plt.scatter(
+                    slice_masses[non_noise_mask],
+                    slice_ints[non_noise_mask],
+                    marker="o",
+                    s=20,
+                    c=randomized_colors[color_indices],
+                    cmap="jet",
+                )
+                if colorbar_bool:
+                    plt.colorbar()
+            if annotate_distributions:
+                for lbl in unique_non_noise:
+                    lbl_mask = labels == lbl
+                    if np.any(lbl_mask):
+                        plt.annotate(
+                            str(int(lbl)),
+                            [masses[lbl_mask].mean(), ints[lbl_mask].max()],
+                        )
 
     if path:
         plt.savefig(path, dpi=300, bbox_inches="tight")

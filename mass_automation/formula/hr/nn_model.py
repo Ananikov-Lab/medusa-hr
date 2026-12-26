@@ -57,14 +57,35 @@ def _torch_load_cpu(weights_path: Path):
     return torch.load(str(weights_path), **kwargs)
 
 
-def _instantiate_model(model_cls: Type[nn.Module], elements: Sequence[str]) -> nn.Module:
+def _instantiate_model(
+    model_cls: Type[nn.Module],
+    elements: Sequence[str],
+    hparams: Optional[Dict] = None,
+) -> nn.Module:
     """Instantiate a model architecture with the requested target element count."""
     sig = inspect.signature(model_cls.__init__)
+    kwargs = {}
+    if hparams:
+        for key in ("channels", "p", "lr", "threshold"):
+            if key in sig.parameters and key in hparams and hparams[key] is not None:
+                kwargs[key] = hparams[key]
     if "elements_list" in sig.parameters:
-        return model_cls(elements_list=list(elements))
-    if "n_elements" in sig.parameters:
-        return model_cls(n_elements=len(elements))
-    return model_cls()
+        kwargs["elements_list"] = list(elements)
+    elif "n_elements" in sig.parameters:
+        kwargs["n_elements"] = len(elements)
+    return model_cls(**kwargs)
+
+
+def _infer_state_dict_n_elements(state_dict: Dict) -> Optional[int]:
+    """Infer output element count from the final linear layer in a state_dict."""
+    if not isinstance(state_dict, dict):
+        return None
+    for key in reversed(list(state_dict.keys())):
+        if key.endswith(".weight"):
+            tensor = state_dict[key]
+            if hasattr(tensor, "ndim") and tensor.ndim == 2:
+                return int(tensor.shape[0])
+    return None
 
 
 def calculate_features(
@@ -100,6 +121,8 @@ def calculate_features(
         )
     if not (np.all(np.isfinite(masses_arr)) and np.all(np.isfinite(ints_arr))):
         raise ValueError("masses and ints must contain only finite numbers.")
+    if np.any(ints_arr < 0):
+        raise ValueError("Peak intensities must be non-negative.")
 
     if np.any(np.diff(masses_arr) < 0):
         order = np.argsort(masses_arr)
@@ -168,35 +191,51 @@ class ElementClassifier(nn.Module):
 
         checkpoint = _torch_load_cpu(weights_path)
         if isinstance(checkpoint, dict) and "state_dict" in checkpoint:
-            if elements is None:
-                hparams = checkpoint.get("hyper_parameters") or {}
-                ckpt_elements = hparams.get("elements_list")
-                if ckpt_elements:
-                    resolved_elements = list(ckpt_elements)
-            self.model = _instantiate_model(model_cls, resolved_elements)
-            try:
-                self.model.load_state_dict(checkpoint["state_dict"])
-            except RuntimeError:
-                if hasattr(model_cls, "load_from_checkpoint"):
-                    self.model = model_cls.load_from_checkpoint(
-                        str(weights_path), map_location=torch.device("cpu")
-                    )
-                else:
-                    raise
+            state_dict = checkpoint["state_dict"]
+            hparams = (
+                checkpoint.get("hyper_parameters")
+                or checkpoint.get("hyperparameters")
+                or {}
+            )
+            ckpt_elements = hparams.get("elements_list")
+            if elements is None and ckpt_elements:
+                resolved_elements = list(ckpt_elements)
         else:
-            self.model = _instantiate_model(model_cls, resolved_elements)
-            try:
-                self.model.load_state_dict(checkpoint)
-            except (RuntimeError, TypeError, AttributeError):
-                if hasattr(model_cls, "load_from_checkpoint"):
+            state_dict = checkpoint
+            hparams = {}
+
+        inferred_n = _infer_state_dict_n_elements(state_dict)
+        if inferred_n is not None and inferred_n != len(resolved_elements):
+            raise ValueError(
+                f"Model weights '{weights_path}' predict {inferred_n} element(s), "
+                f"but {len(resolved_elements)} element name(s) were configured "
+                f"({', '.join(resolved_elements)}). Pass matching --elements / elements=..."
+            )
+
+        self.model = _instantiate_model(model_cls, resolved_elements, hparams=hparams)
+        try:
+            self.model.load_state_dict(state_dict)
+        except (RuntimeError, TypeError, AttributeError) as load_err:
+            if hasattr(model_cls, "load_from_checkpoint") and isinstance(checkpoint, dict) and "pytorch-lightning_version" in checkpoint:
+                try:
                     self.model = model_cls.load_from_checkpoint(
                         str(weights_path), map_location=torch.device("cpu")
                     )
-                else:
-                    raise
+                except Exception as fallback_err:
+                    raise RuntimeError(
+                        f"Failed to load checkpoint '{weights_path}': {load_err}"
+                    ) from fallback_err
+            else:
+                raise RuntimeError(
+                    f"Failed to load weights '{weights_path}' into {model_cls.__name__}: {load_err}"
+                ) from load_err
 
-        if elements is None and hasattr(self.model, "elements_list"):
-            resolved_elements = list(self.model.elements_list)
+        model_n_elements = getattr(self.model, "n_elements", None)
+        if model_n_elements is not None and int(model_n_elements) != len(resolved_elements):
+            raise ValueError(
+                f"Loaded model expects {model_n_elements} element(s), "
+                f"but {len(resolved_elements)} element name(s) were configured."
+            )
 
         self.model.eval()
         self.elements = resolved_elements

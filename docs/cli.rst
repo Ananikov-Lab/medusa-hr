@@ -89,7 +89,7 @@ Batch input from CSV/TSV or JSON:
 
 Supported ``--input`` formats:
 
-* **CSV/TSV/TXT**: two columns ``mz,intensity`` (single distribution) or three columns ``id,mz,intensity`` (multiple distributions grouped by ``id``/``group``/``cluster_id``/``label``/``formula``). Files exported by ``medusa deisotope --peaks-output`` can be passed directly here.
+* **CSV/TSV/TXT**: two columns ``mz,intensity`` (single distribution) or three columns ``id,mz,intensity`` (multiple distributions grouped by ``id``/``group``/``cluster_id``/``label``/``formula``). Files exported by ``medusa deisotope --peaks-output`` can be passed directly here; in multi-distribution batch files, clusters outside the valid 2–25 peak range (such as singletons) are skipped with a summary note on ``stderr``.
 * **JSON**: a single object ``{"mz": [...], "ints": [...]}`` (or ``"intensity"``) or a list of such objects with optional ``"id"`` / ``"formula"`` keys.
 
 ``medusa check``
@@ -137,6 +137,7 @@ Key options:
 
 * ``--min-distance``, ``--delta``, ``--max-charge``, ``--algorithm``, ``--alpha``, ``--intensity-threshold``.
 * ``--charged`` — label peaks by predicted charge state rather than cluster ID.
+* ``--min-peaks INT`` (default ``1``) — minimum number of peaks per cluster to include in the summary table and ``--peaks-output`` (set to ``2`` to exclude singleton peaks).
 * ``--output PATH`` — cluster summary table (``.csv``, ``.tsv``, ``.json``).
-* ``--peaks-output PATH`` — per-peak table with columns ``id,mz,intensity`` for non-noise peaks (compatible with ``medusa predict-iso --input``).
+* ``--peaks-output PATH`` — per-peak table with columns ``id,mz,intensity`` for non-noise peaks (compatible with ``medusa predict-iso --input`` when ``--charged`` is not set).
 * ``--plot PATH`` — save spectrum plot via ``plot_spectrum`` with optional ``--x-left``, ``--x-right``, ``--y-max``, and ``--annotate``.

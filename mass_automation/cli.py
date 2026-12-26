@@ -8,7 +8,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 SUPPORTED_TABLE_EXTENSIONS = {".csv", ".tsv", ".txt"}
 SUPPORTED_SPECTRUM_EXTENSIONS = {".mzxml", *SUPPORTED_TABLE_EXTENSIONS}
@@ -64,7 +64,11 @@ def _format_table(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
     return "\n".join([header_line, sep_line, *body_lines])
 
 
-def _write_records(records: Sequence[Dict[str, Any]], output_path: UnionPath) -> None:
+def _write_records(
+    records: Sequence[Dict[str, Any]],
+    output_path: Union[str, Path],
+    fieldnames: Optional[Sequence[str]] = None,
+) -> None:
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     suffix = path.suffix.lower()
@@ -74,19 +78,22 @@ def _write_records(records: Sequence[Dict[str, Any]], output_path: UnionPath) ->
             json.dump(list(records), handle, indent=2)
     elif suffix in {".csv", ".tsv"}:
         delimiter = "\t" if suffix == ".tsv" else ","
-        fieldnames = list(records[0].keys()) if records else []
+        resolved_fields = (
+            list(fieldnames)
+            if fieldnames is not None
+            else (list(records[0].keys()) if records else [])
+        )
         with path.open("w", encoding="utf-8", newline="") as handle:
-            if fieldnames:
-                writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter=delimiter)
+            if resolved_fields:
+                writer = csv.DictWriter(
+                    handle, fieldnames=resolved_fields, delimiter=delimiter
+                )
                 writer.writeheader()
                 writer.writerows(records)
     else:
         raise ValueError(
             f"Unsupported output extension '{path.suffix}'. Use .csv, .tsv, or .json."
         )
-
-
-UnionPath = Any
 
 
 def _load_spectrum(
@@ -118,6 +125,11 @@ def _load_spectrum(
             return exp[scan]
         if scan_range is not None:
             start, end = scan_range
+            if start < 0 or end <= start or end > exp.len:
+                raise ValueError(
+                    f"--scan-range {start} {end} is invalid for '{file_path}' "
+                    f"(valid: 0 <= START < END <= {exp.len})."
+                )
             return exp.summarize(start, end, subtract=not no_subtract)
         return exp.summarize(subtract=not no_subtract)
 
@@ -217,7 +229,6 @@ def _plot_analyze_predictions(
     for idx, elem in enumerate(elements_to_plot):
         color = palette[idx % len(palette)]
         ax.scatter([], [], color=color, label=elem)
-        prob_key = f"prob_{elem}"
         for cluster in clusters:
             prob = float(cluster["probas"].get(elem, 0.0))
             if prob < threshold:
@@ -370,7 +381,17 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
 
     if args.output:
         records_to_save = filtered_records if filter_elements else all_records
-        _write_records(records_to_save, args.output)
+        analyze_fields = [
+            "cluster_id",
+            "n_peaks",
+            "base_mz",
+            "mz_min",
+            "mz_max",
+            "max_rel_intensity",
+            "predicted_elements",
+            *(f"prob_{elem}" for elem in model_elements),
+        ]
+        _write_records(records_to_save, args.output, fieldnames=analyze_fields)
         print(f"Saved {len(records_to_save)} rows to {args.output}")
 
     if args.plot:
@@ -411,10 +432,14 @@ def _load_isodistributions_from_file(path: str) -> List[Tuple[str, List[float], 
         for idx, item in enumerate(items):
             if not isinstance(item, dict):
                 raise ValueError(f"Expected JSON object at entry {idx} in '{file_path}'.")
-            mz_vals = item.get("mz") or item.get("masses")
+            mz_vals = (
+                item["mz"]
+                if "mz" in item and item["mz"] is not None
+                else item.get("masses")
+            )
             int_vals = (
-                item.get("ints")
-                if item.get("ints") is not None
+                item["ints"]
+                if "ints" in item and item["ints"] is not None
                 else item.get("intensity", item.get("intensities"))
             )
             if mz_vals is None or int_vals is None:
@@ -535,9 +560,20 @@ def _cmd_predict_iso(args: argparse.Namespace) -> int:
     model_elements = list(clf.elements)
 
     records: List[Dict[str, Any]] = []
+    skipped_out_of_range = 0
+    is_batch = bool(args.input) and len(entries) > 1
     for entry_id, masses, ints in entries:
         m_arr = np.asarray(masses, dtype=np.float64)
         i_arr = np.asarray(ints, dtype=np.float64)
+        if is_batch and (
+            m_arr.size < 2
+            or m_arr.size > 25
+            or m_arr.size != i_arr.size
+            or i_arr.size == 0
+            or float(np.max(i_arr)) <= 0
+        ):
+            skipped_out_of_range += 1
+            continue
         probas = clf.predict_proba((m_arr, i_arr))
         predicted = [elem for elem in model_elements if probas[elem] >= args.threshold]
         base_idx = int(np.argmax(i_arr))
@@ -550,6 +586,16 @@ def _cmd_predict_iso(args: argparse.Namespace) -> int:
         for elem in model_elements:
             row[f"prob_{elem}"] = round(float(probas[elem]), 4)
         records.append(row)
+
+    if skipped_out_of_range:
+        print(
+            f"Note: skipped {skipped_out_of_range} distribution(s) outside the valid 2..25 peak range.",
+            file=sys.stderr,
+        )
+    if not records:
+        raise ValueError(
+            "No valid isotopic distributions (2..25 peaks with positive intensity) found to classify."
+        )
 
     headers = ["id", "n_peaks", "base_mz", "predicted", *model_elements]
     table_rows = [
@@ -565,7 +611,14 @@ def _cmd_predict_iso(args: argparse.Namespace) -> int:
     print(_format_table(headers, table_rows))
 
     if args.output:
-        _write_records(records, args.output)
+        pred_fields = [
+            "id",
+            "n_peaks",
+            "base_mz",
+            "predicted_elements",
+            *(f"prob_{elem}" for elem in model_elements),
+        ]
+        _write_records(records, args.output, fieldnames=pred_fields)
         print(f"Saved {len(records)} rows to {args.output}")
 
     return 0
@@ -625,12 +678,19 @@ def _load_formulas_from_file(path: str, default_charge: int) -> List[Tuple[str, 
             charge = default_charge
             if charge_col is not None and len(parts) > charge_col and parts[charge_col]:
                 charge = int(parts[charge_col])
+            if charge == 0:
+                raise ValueError(
+                    f"Charge must be non-zero for formula '{parts[formula_col]}' in '{file_path}'."
+                )
             formulas.append(_parse_formula_spec(parts[formula_col], charge))
     else:
         for line in raw_lines:
             parts = line.split()
             if len(parts) >= 2 and re.fullmatch(r"[+-]?\d+", parts[1]):
-                formulas.append((parts[0], int(parts[1])))
+                charge = int(parts[1])
+                if charge == 0:
+                    raise ValueError(f"Charge must be non-zero in '{file_path}': {line!r}")
+                formulas.append((parts[0], charge))
             else:
                 formulas.append(_parse_formula_spec(parts[0], default_charge))
 
@@ -684,7 +744,10 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
     records: List[Dict[str, Any]] = []
     for formula_str, charge in formula_specs:
-        formula_obj = Formula(formula_str, charge=charge)
+        try:
+            formula_obj = Formula(formula_str, charge=charge)
+        except Exception as exc:
+            raise ValueError(f"Invalid molecular formula '{formula_str}': {exc}") from exc
         cos_dist, _real_coords, matched_frac, mass_delta = check_presence(
             spectrum,
             formula_obj,
@@ -741,7 +804,15 @@ def _cmd_check(args: argparse.Namespace) -> int:
     print(_format_table(headers, table_rows))
 
     if args.output:
-        _write_records(records, args.output)
+        check_fields = [
+            "formula",
+            "charge",
+            "monoisotopic_mz",
+            "cosine_distance",
+            "matched_peaks_pct",
+            "mass_error_ppm",
+        ]
+        _write_records(records, args.output, fieldnames=check_fields)
         print(f"Saved {len(records)} rows to {args.output}")
     if args.plot:
         print(f"Saved comparison plot to {args.plot}")
@@ -776,12 +847,17 @@ def _cmd_deisotope(args: argparse.Namespace) -> int:
     mz = np.asarray(spectrum.masses, dtype=np.float64)
     ints = np.asarray(spectrum.ints, dtype=np.float64)
 
+    if args.min_peaks < 1:
+        raise ValueError("--min-peaks must be >= 1.")
+
     unique_labels = sorted(int(lbl) for lbl in set(labels) if lbl >= 0)
     cluster_records: List[Dict[str, Any]] = []
     peak_records: List[Dict[str, Any]] = []
 
     for lbl in unique_labels:
         idxs = np.where(labels == lbl)[0]
+        if idxs.size < args.min_peaks:
+            continue
         c_mz = mz[idxs]
         c_ints = ints[idxs]
         base_idx = int(np.argmax(c_ints))
@@ -824,10 +900,17 @@ def _cmd_deisotope(args: argparse.Namespace) -> int:
         print("No isotopic clusters detected.")
 
     if args.output:
-        _write_records(cluster_records, args.output)
+        cluster_fields = ["label", "n_peaks", "base_mz", "mz_min", "mz_max", "max_intensity"]
+        _write_records(cluster_records, args.output, fieldnames=cluster_fields)
         print(f"Saved {len(cluster_records)} cluster(s) to {args.output}")
     if args.peaks_output:
-        _write_records(peak_records, args.peaks_output)
+        if args.charged:
+            print(
+                "Note: --charged groups peaks by charge state rather than isotopic cluster; "
+                "omit --charged to export per-cluster distributions for 'medusa predict-iso --input'.",
+                file=sys.stderr,
+            )
+        _write_records(peak_records, args.peaks_output, fieldnames=["id", "mz", "intensity"])
         print(f"Saved {len(peak_records)} labeled peak(s) to {args.peaks_output}")
     if args.plot:
         _ensure_headless_matplotlib()
@@ -1114,6 +1197,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Label peaks by predicted charge state instead of isotope cluster ID.",
     )
     p_deiso.add_argument(
+        "--min-peaks",
+        type=int,
+        default=1,
+        help="Minimum peaks per cluster to include in summary and --peaks-output (default: 1).",
+    )
+    p_deiso.add_argument(
         "--output",
         default=None,
         help="Save cluster summary table to a .csv, .tsv, or .json file.",
@@ -1146,7 +1235,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (FileNotFoundError, ValueError, ImportError) as exc:
+    except (FileNotFoundError, ValueError, ImportError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
