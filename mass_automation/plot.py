@@ -3,10 +3,6 @@ from typing import Optional
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from bokeh.io import output_file, show
-from bokeh.plotting import figure
-from bokeh.sampledata.periodic_table import elements
-from bokeh.transform import dodge
 from matplotlib.colors import to_hex
 
 from .experiment import Spectrum
@@ -148,6 +144,10 @@ def plot_periodic_table(
     show_mono : bool
         Highlight mono isotopic elements
     """
+    from bokeh.io import output_file, show
+    from bokeh.plotting import figure
+    from bokeh.sampledata.periodic_table import elements
+    from bokeh.transform import dodge
 
     periods = ["I", "II", "III", "IV", "V", "VI", "VII"]
     groups = [str(x) for x in range(1, 19)]

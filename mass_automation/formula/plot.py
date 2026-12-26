@@ -98,8 +98,8 @@ def plot_compare(
    
     if y_max == "total_slice":
         plot_slice_condition = (spectrum.masses >= x_left) & (spectrum.masses <= x_right)
-        plot_slice_max = spectrum.ints[plot_slice_condition].max()
-        y_margin = plot_slice_max
+        slice_ints = spectrum.ints[plot_slice_condition]
+        y_margin = slice_ints.max() if slice_ints.size > 0 else max(real_ints)
     elif y_max == "detected":
         y_margin = max(real_ints)
     else:

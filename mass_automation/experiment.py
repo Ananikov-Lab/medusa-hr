@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+import csv
 import os
 import pickle as pkl
 from pathlib import Path
-from typing import Callable, Hashable, Optional
+from typing import Callable, Hashable, Optional, Union
 
 import numpy as np
 import pandas as pd
-from pyopenms import MSExperiment, MzXMLFile
 from tqdm.autonotebook import tqdm
 
 from .utils import lorentzian
@@ -118,6 +118,89 @@ class Spectrum:
         self.isotopic_distributions = None
 
         self.path = path
+
+    @classmethod
+    def from_csv(
+        cls, path: Union[str, Path], delimiter: Optional[str] = None
+    ) -> Spectrum:
+        """Load a single mass spectrum from a two-column CSV/TSV/TXT file.
+
+        The file should contain numeric ``m/z`` and ``intensity`` columns.
+        Optional header lines and blank/comment lines (starting with ``#``)
+        are skipped automatically.
+
+        Parameters
+        ----------
+        path : str or Path
+            Path to the ``.csv``, ``.tsv``, or ``.txt`` file.
+        delimiter : str, optional
+            Column delimiter. If omitted, auto-detected from ``,``, ``\\t``,
+            ``;``, or whitespace.
+
+        Returns
+        -------
+        Spectrum
+            Loaded spectrum sorted by ascending ``m/z``.
+        """
+        file_path = Path(path)
+        if not file_path.is_file():
+            raise FileNotFoundError(f"Spectrum file not found: '{file_path}'")
+
+        masses = []
+        ints = []
+        detected_delim = delimiter
+
+        with file_path.open("r", encoding="utf-8-sig", newline="") as handle:
+            raw_lines = [
+                line.strip()
+                for line in handle
+                if line.strip() and not line.lstrip().startswith("#")
+            ]
+
+        if not raw_lines:
+            raise ValueError(f"Spectrum file '{file_path}' is empty.")
+
+        if detected_delim is None:
+            sample_line = raw_lines[1] if len(raw_lines) > 1 else raw_lines[0]
+            for cand in ("\t", ",", ";"):
+                if cand in sample_line:
+                    detected_delim = cand
+                    break
+
+        for line_idx, line in enumerate(raw_lines):
+            if detected_delim is None:
+                parts = line.split()
+            else:
+                parts = next(csv.reader([line], delimiter=detected_delim))
+            if len(parts) < 2:
+                continue
+            try:
+                mz_val = float(parts[0].strip())
+                int_val = float(parts[1].strip())
+            except ValueError:
+                if line_idx == 0:
+                    continue
+                raise ValueError(
+                    f"Could not parse numeric (m/z, intensity) values on line "
+                    f"{line_idx + 1} of '{file_path}': {line!r}"
+                )
+            if np.isfinite(mz_val) and np.isfinite(int_val):
+                masses.append(mz_val)
+                ints.append(int_val)
+
+        if not masses:
+            raise ValueError(
+                f"No valid numeric (m/z, intensity) rows found in '{file_path}'."
+            )
+
+        masses_arr = np.asarray(masses, dtype=np.float64)
+        ints_arr = np.asarray(ints, dtype=np.float64)
+        if np.any(np.diff(masses_arr) < 0):
+            order = np.argsort(masses_arr)
+            masses_arr = masses_arr[order]
+            ints_arr = ints_arr[order]
+
+        return cls(masses_arr, ints_arr, path=str(file_path))
 
     def vectorize(
         self,
@@ -326,6 +409,14 @@ class Experiment:
         self.suppress_caching = suppress_caching
 
         if format == "mzXML":
+            try:
+                from pyopenms import MSExperiment, MzXMLFile
+            except ImportError as exc:
+                raise ImportError(
+                    "Reading .mzXML files requires 'pyopenms'. "
+                    "Install it via the repository environment.yml / requirements.txt "
+                    "(or pass a .csv/.tsv/.txt spectrum instead)."
+                ) from exc
             exp = MSExperiment()
             MzXMLFile().load(path, exp)
 
