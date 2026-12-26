@@ -2,9 +2,12 @@
 Quick start
 ===========
 
+.. note::
+    For running analyses directly from the terminal without writing Python code, see the :doc:`cli` guide (``medusa analyze``, ``predict-iso``, ``check``, and ``deisotope``).
+
 Reading mass-spectra
 ====================
-Currently we support only mzXML-file format. Vendor formats can be converted using `ProteoWizard`_. The spectra can be converted under non-Windows operating system using Wine. A good option is to use a `Docker-container`_ with everything already installed. Large-scale mass-spectra analysis requires usage of cron or Apache Airflow to manage pipelines.
+``Experiment`` supports the ``.mzXML`` file format. Vendor formats can be converted using `ProteoWizard`_. The spectra can be converted under non-Windows operating system using Wine. A good option is to use a `Docker-container`_ with everything already installed. Large-scale mass-spectra analysis requires usage of cron or Apache Airflow to manage pipelines.
 
 Once you have a converted spectrum, you can use MEDUSA to analyze it:
 
@@ -20,6 +23,14 @@ If the file is obtained from TOF-spectrometer or recorded during LC-MS experimen
 .. code-block:: python
 
     spectrum = exp[0]
+
+If you want to load a single spectrum from a two-column tabular export (``.csv``, ``.tsv``, or ``.txt`` with ``m/z`` and ``intensity`` columns), use ``Spectrum.from_csv``:
+
+.. code-block:: python
+
+    from mass_automation.experiment import Spectrum
+
+    spectrum = Spectrum.from_csv('spectrum.csv')
 
 If you want to get array of masses or intensities, use methods:
 

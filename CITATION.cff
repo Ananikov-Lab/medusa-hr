@@ -1,0 +1,68 @@
+cff-version: 1.2.0
+title: "MEDUSA-HR"
+message: "If you use MEDUSA-HR in your research, please cite the accompanying Nature Communications article."
+type: software
+license: MIT
+repository-code: "https://github.com/Ananikov-Lab/medusa-hr"
+url: "https://github.com/Ananikov-Lab/medusa-hr"
+authors:
+  - family-names: "Gurevich"
+    given-names: "Pavel E."
+  - family-names: "Kozlov"
+    given-names: "Konstantin S."
+  - family-names: "Silverstov"
+    given-names: "Artem S."
+    orcid: "https://orcid.org/0009-0000-8015-2394"
+  - family-names: "Nersesyan"
+    given-names: "Lev E."
+  - family-names: "Kolomoets"
+    given-names: "Nikita I."
+  - family-names: "Ilyushenkova"
+    given-names: "Valentina V."
+  - family-names: "Burykina"
+    given-names: "Julia V."
+    orcid: "https://orcid.org/0000-0001-6286-1699"
+  - family-names: "Boiko"
+    given-names: "Daniil A."
+  - family-names: "Vorozhtsov"
+    given-names: "Artem P."
+  - family-names: "Ananikov"
+    given-names: "Valentine P."
+    orcid: "https://orcid.org/0000-0002-6447-557X"
+preferred-citation:
+  type: article
+  title: "Automatic recognition of Pd ions in high-resolution mass spectra of multicomponent samples without visible fine isotope structures"
+  authors:
+    - family-names: "Gurevich"
+      given-names: "Pavel E."
+    - family-names: "Kozlov"
+      given-names: "Konstantin S."
+    - family-names: "Silverstov"
+      given-names: "Artem S."
+      orcid: "https://orcid.org/0009-0000-8015-2394"
+    - family-names: "Nersesyan"
+      given-names: "Lev E."
+    - family-names: "Kolomoets"
+      given-names: "Nikita I."
+    - family-names: "Ilyushenkova"
+      given-names: "Valentina V."
+    - family-names: "Burykina"
+      given-names: "Julia V."
+      orcid: "https://orcid.org/0000-0001-6286-1699"
+    - family-names: "Boiko"
+      given-names: "Daniil A."
+    - family-names: "Vorozhtsov"
+      given-names: "Artem P."
+    - family-names: "Ananikov"
+      given-names: "Valentine P."
+      orcid: "https://orcid.org/0000-0002-6447-557X"
+  journal: "Nature Communications"
+  volume: 17
+  issue: 1
+  start: 10748
+  year: 2026
+  month: 9
+  date-published: "2026-09-11"
+  issn: "2041-1723"
+  doi: "10.1038/s41467-026-77431-1"
+  url: "https://www.nature.com/articles/s41467-026-77431-1"

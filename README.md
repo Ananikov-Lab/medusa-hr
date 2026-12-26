@@ -2,120 +2,159 @@
 
 ### Machine learning Enabled Deisotoping and Untargeted Spectra Analysis for High-Resolution Mass Spectrometry
 
+This is the official code repository for the *Nature Communications* article:
 
-This is the extension of the original [MEDUSA](https://github.com/Ananikov-Lab/medusa) project for high-resolution mass spectrometry. This project is dedicated to identification of the Pd and some other elements in the high resolution mass-spectra. All the project's functionality will be merged into the original project after the publication of the paper. Extended features like model training and .mzXML files processing will be added after the publication. 
+> **[Automatic recognition of Pd ions in high-resolution mass spectra of multicomponent samples without visible fine isotope structures](https://www.nature.com/articles/s41467-026-77431-1)**
+> Pavel E. Gurevich, Konstantin S. Kozlov, Artem S. Silverstov, Lev E. Nersesyan, Nikita I. Kolomoets, Valentina V. Ilyushenkova, Julia V. Burykina, Daniil A. Boiko, Artem P. Vorozhtsov, and Valentine P. Ananikov. *Nature Communications* **17**, 10748 (2026). DOI: [10.1038/s41467-026-77431-1](https://doi.org/10.1038/s41467-026-77431-1).
 
+MEDUSA-HR extends the original [MEDUSA](https://github.com/Ananikov-Lab/medusa) framework to high-resolution mass spectrometry (HR-MS) for automated deisotoping, element recognition (Pd, Ni, Cu, Ir, Ag, Ru, Cl, Br), and formula presence verification in multicomponent spectra.
 
-## How to use it?
+---
 
-To start with MEDUSA, first, install the required packages running. It is recommended to create new virtual environment
-for this purpose. The whole installation process may spend up to 10 minutes. There is no need for concern.
+## Installation
+
+First, create an environment and install the required dependencies (recommended: Python 3.9):
 
 ```bash
 conda env create -f environment.yml
+conda activate medusa_hr
 ```
 
-Or for just python (use `python 3.9` and `pip 24.0`)
+Or using `pip` (Python 3.9, `pip 24.0`):
 
 ```bash
 pip install -r requirements.txt
 ```
 
-Next, install the package permanently using the provided installation script:
+Next, install the package in editable mode to make both the Python API and the `medusa` command-line tool available in your environment:
 
 ```bash
-conda activate medusa_hr
-python install_package.py install
+pip install -e . --no-deps
 ```
 
-This will create a `.pth` file in your Python's site-packages directory, making medusa-hr permanently available without needing to modify PYTHONPATH for each session.
+Alternatively, you can still register the package via the legacy `.pth` installer (`python install_package.py install` / `uninstall` / `check`) and invoke the CLI as `python -m mass_automation ...`.
 
-### Package Installation Management
-
-The `install_package.py` script provides several commands:
-
-```bash
-python install_package.py install    # Install medusa-hr permanently
-python install_package.py uninstall  # Remove medusa-hr installation  
-python install_package.py check      # Check current installation status
-```
-
-To check if the installation is successful, run the following command:
+To verify the environment setup, run:
 
 ```bash
 python test_env.py
+medusa --help
 ```
 
-If you see the "Success" message, the installation is successful.
+---
+
+## Command-Line Interface (CLI)
+
+MEDUSA-HR provides the `medusa` command (also available via `python -m mass_automation`) supporting `.mzXML` files as well as two-column tabular spectra (`.csv`, `.tsv`, `.txt` with `m/z` and `intensity`). See [docs/cli.rst](docs/cli.rst) for the complete reference.
+
+### 1. Full spectrum analysis (`analyze`)
+
+Deisotopes a spectrum with `MultiDeisotoper` and predicts target elements for each isotopic distribution:
+
+```bash
+medusa analyze spectrum.mzXML --output results.csv --plot pd_hits.png --plot-element Pd --threshold 0.5
+```
+
+Filter results to specific elements or switch among the 5 bundled neural architectures (`two_encoders_augmented`, `two_encoders`, `single_encoder`, `two_channels`, `mlp`), or pass custom finetuned weights:
+
+```bash
+medusa analyze spectrum.csv --filter-element Pd --model two_encoders --output pd_only.json
+medusa analyze spectrum.mzXML --weights custom.ckpt --elements Pd,Ni,Cu,Ag,Cl,Br --output out.csv
+```
+
+### 2. Predict elements for isolated isotopic distributions (`predict-iso`)
+
+Run element classification directly on peak lists or a CSV/JSON batch file:
+
+```bash
+medusa predict-iso \
+  --mz "396.04815,397.05459,398.04022,399.05305,400.04995" \
+  --ints "1.0,0.22053,0.98608,0.21574,0.02625"
+
+medusa predict-iso --input distributions.csv --output predictions.json
+```
+
+### 3. Verify presence of molecular formulas (`check`)
+
+Check one or multiple formulas against an experimental spectrum using `check_presence` and optionally render comparison plots:
+
+```bash
+medusa check spectrum.mzXML --formula C27H36N2H:1 --plot compare.png
+medusa check spectrum.csv --formulas-file candidates.txt --output check_results.csv --plot-dir plots/
+```
+
+### 4. Standalone deisotoping (`deisotope`)
+
+Run graph-based deisotoping (`MultiDeisotoper`), export cluster summaries and per-peak cluster assignments (directly compatible with `medusa predict-iso --input`), and optionally save a labeled spectrum plot:
+
+```bash
+medusa deisotope spectrum.mzXML --output clusters.csv --peaks-output labeled_peaks.csv --plot deisotoped.png
+```
+
+---
+
+## Python API
 
 ### Simple operations with mass-spectra
 
-To open a spectrum run
+To open an `.mzXML` experiment:
 
 ```python
 from mass_automation.experiment import Experiment
 
 exp = Experiment('/path/to/spectrum.mzXML', n_scans=128, n_points=6)
-```
-
-Individual spectra can be accessed in list-like fashion
-
-```python
 spectrum = exp[0]
-```
-
-Masses and intensities can be accessed manually
-
-```python
 masses = spectrum.masses
 ints = spectrum.ints
 ```
 
-See more details on working with MEDUSA in [documentation](docs/quick_start.rst).
+To load a single spectrum from a two-column `.csv`, `.tsv`, or `.txt` file:
 
+```python
+from mass_automation.experiment import Spectrum
+
+spectrum = Spectrum.from_csv('/path/to/spectrum.csv')
+```
+
+See more details on working with MEDUSA in [documentation](docs/quick_start.rst).
 
 ### Elements identification
 
+To run the neural-network classifier on an isotopic distribution:
 
-To use the model on your own isotopic distribution, run:
 ```python
 from mass_automation.formula.hr.nn_model import ElementClassifier
 from mass_automation.formula.hr.final_architectures import LTTwoEncoders
 
-model = ElementClassifier(Model=LTTwoEncoders,
-                          weights="data/models_hr/NNModels/two_encoders_augmented_1.ckpt")
+model = ElementClassifier(
+    Model=LTTwoEncoders,
+    weights="data/models_hr/NNModels/two_encoders_augmented_1.ckpt",
+)
 
-mz = [..] # list of m/z values
-ints = [..] # list of intensities
+mz = [...]    # list or array of m/z values (2 to 25 peaks)
+ints = [...]  # list or array of peak intensities (normalized automatically)
 isodistribution = (mz, ints)
 
+probas = model.predict_proba(isodistribution)
 preds = model.predict(isodistribution, threshold=0.5)
 ```
 
-And you will obtain the dictionary with the predictions, like {element : probability}. 
-
-The example of the usage of the model is available in the [nn_model_usage.ipynb](research/pd_finder/nn_model_usage.ipynb) file. There the model's evaluation is performed on the test dataset. 
-
-The usage of the pipeline from spectrum processing to the final predictions is demonstrated in the [full_pipeline.ipynb](research/pd_finder/full_pipeline.ipynb) file.
+- Model evaluation on the experimental test dataset is demonstrated in [nn_model_usage.ipynb](research/pd_finder/nn_model_usage.ipynb).
+- The end-to-end spectrum processing pipeline is demonstrated in [full_pipeline.ipynb](research/pd_finder/full_pipeline.ipynb).
 
 ### Model training and finetuning
 
-The model training and finetuning are implemented in the [finetune.py](research/new_element_onboarding/finetune.py) file. 
-
-You may train our model on your own data, or add new elements to the model. For more details, see the [README](research/new_element_onboarding/README.md) file.
+Model training and finetuning for onboarding new elements are implemented in [finetune.py](research/new_element_onboarding/finetune.py). For details, see [research/new_element_onboarding/README.md](research/new_element_onboarding/README.md).
 
 ### Dataset generation
 
-The dataset generation is implemented in the [dataset_generator.py](research/dataset_generation/dataset_generator.py) file.
-For more details, see the [README](research/dataset_generation/README.md) file.
-
+Synthetic isotopic distribution dataset generation is implemented in [dataset_generator.py](research/dataset_generation/dataset_generator.py). For details, see [research/dataset_generation/README.md](research/dataset_generation/README.md).
 
 ### Data
 
-Model architectures discussed in the paper are available in the [final_architectures.py](mass_automation/formula/hr/final_architectures.py) file. Their weights are available in the [data/models_hr/NNModels](data/models_hr/NNModels) directory. 
+Model architectures discussed in the paper are available in [final_architectures.py](mass_automation/formula/hr/final_architectures.py). Their weights are available in [data/models_hr/NNModels](data/models_hr/NNModels).
 
-Test dataset is available in the [data/datasets/test_dataset_hr_extended.pkl](data/datasets/test_dataset_hr_extended.pkl) file.
-
+Test datasets are available in [data/datasets/test_dataset_hr.pkl](data/datasets/test_dataset_hr.pkl) and [data/datasets/test_dataset_hr_extended.pkl](data/datasets/test_dataset_hr_extended.pkl).
 
 ### Classical ML models
 
@@ -136,4 +175,25 @@ clf = ElementClassifier()
 # clf(isodistribution) or clf.predict_proba(...) — see model.py
 ```
 
-The neural-network workflow above uses `mass_automation.formula.hr.nn_model.ElementClassifier` and does **not** require this step; only the classical sklearn-based classifier reads `COMB_CLASSICAL_MODEL_PATH`.
+The neural-network workflow and CLI above use `mass_automation.formula.hr.nn_model.ElementClassifier` and do **not** require this step; only the classical sklearn-based classifier reads `COMB_CLASSICAL_MODEL_PATH`.
+
+---
+
+## Citation
+
+If you use MEDUSA-HR in your research, please cite our *Nature Communications* paper (machine-readable metadata is also provided in [CITATION.cff](CITATION.cff)):
+
+```bibtex
+@article{Gurevich2026MedusaHR,
+  author  = {Gurevich, Pavel E. and Kozlov, Konstantin S. and Silverstov, Artem S. and Nersesyan, Lev E. and Kolomoets, Nikita I. and Ilyushenkova, Valentina V. and Burykina, Julia V. and Boiko, Daniil A. and Vorozhtsov, Artem P. and Ananikov, Valentine P.},
+  title   = {Automatic recognition of Pd ions in high-resolution mass spectra of multicomponent samples without visible fine isotope structures},
+  journal = {Nature Communications},
+  year    = {2026},
+  month   = {sep},
+  volume  = {17},
+  number  = {1},
+  pages   = {10748},
+  doi     = {10.1038/s41467-026-77431-1},
+  url     = {https://www.nature.com/articles/s41467-026-77431-1}
+}
+```
